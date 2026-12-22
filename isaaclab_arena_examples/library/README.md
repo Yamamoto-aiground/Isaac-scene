@@ -11,6 +11,7 @@
 | [common/](common) | 姿勢記録と動画描画の共通処理 | （共通部品） |
 | [reference/](reference) | Galbot導入確認・旧五指SVH版・Manmaru YOR BookFinger版の参考 | `reference.s1_library_task`・`reference.manmaru_yor_library_tasks` |
 | [nhc12/](nhc12) | 旧Yaskawa NHC12版（参照用） | `nhc12.run_library` |
+| [dual_arm/](dual_arm) | 双腕試作機（stl2usd製USD）がカゴの本を書架に差す配架デモ | `dual_arm.run_shelving` |
 
 モジュールは `isaaclab_arena_examples.library.<フォルダ>.<ファイル>` です。
 2026-12-10の整理で、平置きだった各ファイルを上記へ移しました。ファイル名は変えていません。

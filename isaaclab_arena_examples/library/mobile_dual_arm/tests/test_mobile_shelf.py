@@ -67,6 +67,18 @@ def test_rows_fill_the_board_and_leave_slots(width):
             assert b.center[2] + b.size[2] / 2 < spec.levels[level] + spec.clear_height(level)
 
 
+@pytest.mark.parametrize("width", [1.0, 2.0, 5.0])
+def test_a_slot_has_exactly_its_width_wherever_it_is(width):
+    spec = ShelfSpec(width=width)
+    for slot_y in np.linspace(-width / 2 + 0.15, width / 2 - 0.15, 23):
+        books = stocked_row(spec, 2, gaps={slot_y: 0.033}, start=1)
+        edges = [(b.center[1] - b.size[1] / 2, b.center[1] + b.size[1] / 2) for b in books]
+        assert max(hi for _, hi in edges if hi < slot_y) == pytest.approx(slot_y - 0.0165)
+        assert min(lo for lo, _ in edges if lo > slot_y) == pytest.approx(slot_y + 0.0165)
+        assert edges[0][0] >= spec.span[0]
+        assert min(b[0] - a[1] for a, b in zip(edges, edges[1:])) >= spec.book_gap - 1e-9
+
+
 def test_room_is_common_and_only_the_working_bookcase_changes():
     narrow, _ = library_boxes(ShelfSpec(width=1.0))
     wide, dropped = library_boxes(ShelfSpec(width=2.6))

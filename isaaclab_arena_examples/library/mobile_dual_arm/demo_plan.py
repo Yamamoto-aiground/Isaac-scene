@@ -44,8 +44,11 @@ BOOK = (0.18, 0.045, 0.26)
 """The book to shelve (depth, thickness, height) [m]: thicker and taller than the row's books."""
 SLOT_WIDTH = 0.033
 """Clear width of the slot before armA opens it: the 27 mm wedge fits, the 45 mm book does not."""
-PUSH = 0.032
-"""How far armA's wedge moves the books on its side [m] (the pushed row lags the wedge by a few millimetres)."""
+PUSH = 0.042
+"""How far armA's wedge moves the books on its side [m].
+
+The books move less than this because they turn; a single book at the end of a row turns about 10 degrees and
+opens the slot least, so the push is sized for it."""
 NEIGHBOR_MAX = 0.195
 """Height cap of the row's books on the working level, below armB's gripper on the book's top [m]."""
 TOP_GRIP = Tool("top", 0.0, BOOK[2] - 0.018)

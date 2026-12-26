@@ -156,7 +156,6 @@ def plan_pick(args, spec, chains, pose, robot_y):
 
 
 def run(args):
-    import torch
     from scipy.spatial.transform import Rotation
 
     from isaaclab.assets import RigidObject
@@ -242,7 +241,6 @@ def run(args):
     (args.output_dir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False, default=float))
     runner.save(args.output_dir / "states.npz")
     print(json.dumps(dict(success=result["success"], checks=checks), indent=2, default=float), flush=True)
-    del torch
 
 
 def render(args):

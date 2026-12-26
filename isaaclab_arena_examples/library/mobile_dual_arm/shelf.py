@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import numpy as np
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 ROOM_Z_SHIFT = 0.04
@@ -178,6 +178,9 @@ def stocked_row(
 ):
     """Return the books of one level from the left panel to the right, leaving empty slots.
 
+    The books before a slot stand right up to it, so a slot has exactly its given width; the space left over by
+    the book sizes is at the start of their run (at the left panel, or right after the previous slot).
+
     Args:
         spec: Bookcase.
         level: Board index.
@@ -193,13 +196,19 @@ def stocked_row(
     y0, y1 = spec.span
     end = y0 + fill * spec.width
     y, k, out = y0 + 0.004, start, []
+    run = 0  # index of the first book since the left panel or the last slot
     while True:
         w = spec.book_widths[k % len(spec.book_widths)]
         h = spec.book_heights[(2 * k + level) % len(spec.book_heights)]
         if max_height is not None:
             h = min(h, max_height - 0.008 * (k % 3))
-        for centre, width in list(gaps.items()):
+        for centre, width in sorted(gaps.items()):
             if y + w > centre - width / 2 and y < centre + width / 2:
+                if len(out) > run:
+                    last = out[-1]
+                    slack = centre - width / 2 - (last.center[1] + last.size[1] / 2)
+                    out[run:] = [replace(b, center=(b.center[0], b.center[1] + slack, b.center[2])) for b in out[run:]]
+                run = len(out)
                 y = centre + width / 2
                 gaps.pop(centre)
         if y + w > min(end, y1 - 0.004):

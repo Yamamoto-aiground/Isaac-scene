@@ -399,7 +399,8 @@ def level_path(
         goals = [g for g in goals if abs(g[4] - start[4]) < 1e-6]
     rng = np.random.default_rng(seed)
     goals = [np.asarray(g, float) for g in goals if checker.clear(g)]
-    assert checker.clear(start), f"{c.arm}: start of the level path is blocked"
+    if not checker.clear(start):
+        raise PlanningError(f"{c.arm}: start of the level path is blocked")
     if not goals:
         raise PlanningError(f"{c.arm}: every goal of the level path is blocked")
     for g in goals:

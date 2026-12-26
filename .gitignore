@@ -103,3 +103,11 @@ core.*
 
 # uv venv (Arena native install)
 .venv*/
+
+# CAD sources (STEP / STL) stay out of git; they live in ~/stl2usd/cad
+*.step
+*.STEP
+*.stp
+*.STP
+*.stl
+*.STL

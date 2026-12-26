@@ -162,6 +162,102 @@ VIA_SEED = np.radians([-101.0, -45.0, -93.0, 78.0, -9.0, -5.0])
 """IK seed that picks the elbow-up branch at the via point."""
 
 
+def plan_arm_a(
+    pa: Planner,
+    layout: ShelfLayout,
+    book: BookGeometry,
+    *,
+    insert_x: float,
+    grip_angle_deg: float = -30.0,
+    turn_deg: float = 180.0,
+    via: tuple[float, float, float, float] = VIA,
+    via_seed: np.ndarray = VIA_SEED,
+    wait_offset=None,
+) -> dict:
+    """Return armA's joint paths for picking the cart book and inserting it at ``insert_x`` of the shelf row.
+
+    ``via`` is the transfer via point (TCP position and the fraction of the book turn there) and ``via_seed``
+    the IK seed that picks its branch. With ``wait_offset`` the transfer ends that far from the insertion start and
+    a straight ``descend`` path brings the book from there to it (``descend`` is then a path, else None). The keys are the path names used by the segments (``approach``,
+    ``lift``, ...), plus the key tool poses.
+    """
+    a = np.radians(grip_angle_deg)
+    d_pick = np.array([0.0, np.cos(a), np.sin(a)])  # into the bin, down
+    r_pick = tool_rotation(d_pick, (-1, 0, 0))
+    r_place = Rotation.from_euler("z", turn_deg, degrees=True).as_matrix() @ r_pick
+    d_place = r_place @ np.array([0.0, -1.0, 0.0])
+
+    corner = np.array([book.center_x, book.spine_y, book.top_z])
+    grip = corner + d_pick * 0.030
+    q_grip = pa.solve(grip, r_pick)
+    q_pre = pa.line(q_grip, grip - d_pick * 0.06, r_pick)[-1]
+    approach = pa.line(q_pre, grip, r_pick)
+    q_grip = approach[-1]
+    # Lift inside the bin (the shelf plank above is 84 mm over the book top), then pull clear of the bin.
+    lifted = grip + [0, 0, 0.07]
+    lift = pa.line(q_grip, lifted, r_pick)
+    pulled = lifted + [0, -(book.depth + 0.06), 0]
+    pull = pa.line(lift[-1], pulled, r_pick)
+
+    # Shelf side: the book slides in 12 mm above the board and stops with the spine 55 mm proud of the row,
+    # so the fingertips stay in front of the neighbours.
+    spine_pre = layout.spine_y + 0.055
+    place_corner = np.array([insert_x, spine_pre, layout.board_z + book.height + 0.004])
+    insert_end = place_corner + d_place * 0.030
+    insert_start = insert_end + np.array([0.0, 0.10, 0.012])
+
+    # Transfer: joint moves through a via point above the gap between the shoulders, turning the book on
+    # the way (checked offline for clearance with clearance.py).
+    via, via_turn = np.array(via[:3]), via[3]
+    r_via = Slerp([0, 1], Rotation.from_matrix([r_pick, r_place]))([via_turn]).as_matrix()[0]
+    q_via = pa.solve(via, r_via, near=via_seed)
+    swing_up = joint_move(pull[-1], q_via, 25)
+    descend_path = None
+    if wait_offset is not None:
+        q_high = pa.solve(insert_start + np.asarray(wait_offset, float), r_place, near=q_via)
+        swing_down = joint_move(q_via, q_high, 25)
+        descend_path = pa.line(q_high, insert_start, r_place)
+        q_start = descend_path[-1]
+    else:
+        q_start = pa.solve(insert_start, r_place, near=q_via)
+        swing_down = joint_move(q_via, q_start, 25)
+    insert = pa.line(q_start, insert_end, r_place)
+    retreat = pa.line(insert[-1], insert_end - d_place * 0.05 + [0, 0, 0.04], r_place)
+
+    # armA pushes the spine flush with its closed fingertips, below mid height so the book does not tip.
+    tip = 0.022  # TCP to fingertip along the tool axis
+    push_z = layout.board_z + 0.07
+    push_start = np.array([insert_x, spine_pre + 0.03, push_z]) - d_place * tip
+    push_end = np.array([insert_x, layout.spine_y - 0.002, push_z]) - d_place * tip
+    to_push = pa.line(retreat[-1], push_start, r_place, max_joint_step=np.radians(10))
+    push = pa.line(to_push[-1], push_end, r_place)
+    push_back = pa.line(push[-1], push_end + [0, 0.04, 0.02], r_place)
+
+    return dict(
+        q_pre=q_pre,
+        q_grip=q_grip,
+        q_via=q_via,
+        approach=approach,
+        lift=lift,
+        pull=pull,
+        swing_up=swing_up,
+        swing_down=swing_down,
+        descend=descend_path,
+        insert=insert,
+        retreat=retreat,
+        to_push=to_push,
+        push=push,
+        push_back=push_back,
+        corner=corner,
+        grip=grip,
+        via=via,
+        place_corner=place_corner,
+        insert_end=insert_end,
+        push_end=push_end,
+        spine_pre=spine_pre,
+    )
+
+
 def plan_shelving(
     arm_a: ArmChain,
     arm_b: ArmChain,
@@ -193,50 +289,14 @@ def plan_shelving(
     """
     pa = Planner(arm_a)
     rest = np.zeros(6)
-    a = np.radians(grip_angle_deg)
-    d_pick = np.array([0.0, np.cos(a), np.sin(a)])  # into the bin, down
-    r_pick = tool_rotation(d_pick, (-1, 0, 0))
-    r_place = Rotation.from_euler("z", turn_deg, degrees=True).as_matrix() @ r_pick
-    d_place = r_place @ np.array([0.0, -1.0, 0.0])
-
-    corner = np.array([book.center_x, book.spine_y, book.top_z])
-    grip = corner + d_pick * 0.030
-    q_grip = pa.solve(grip, r_pick)
-    q_pre = pa.line(q_grip, grip - d_pick * 0.06, r_pick)[-1]
-    approach = pa.line(q_pre, grip, r_pick)
-    q_grip = approach[-1]
-    # Lift inside the bin (the shelf plank above is 84 mm over the book top), then pull clear of the bin.
-    lifted = grip + [0, 0, 0.07]
-    lift = pa.line(q_grip, lifted, r_pick)
-    pulled = lifted + [0, -(book.depth + 0.06), 0]
-    pull = pa.line(lift[-1], pulled, r_pick)
-
-    # Shelf side: the book slides in 12 mm above the board and stops with the spine 55 mm proud of the row,
-    # so the fingertips stay in front of the neighbours.
-    spine_pre = layout.spine_y + 0.055
-    place_corner = np.array([layout.slot_x, spine_pre, layout.board_z + book.height + 0.004])
-    insert_end = place_corner + d_place * 0.030
-    insert_start = insert_end + np.array([0.0, 0.10, 0.012])
-
-    # Transfer: joint moves through a via point above the gap between the shoulders, turning the book on
-    # the way (checked offline for clearance with clearance.py).
-    via, via_turn = np.array(VIA[:3]), VIA[3]
-    r_via = Slerp([0, 1], Rotation.from_matrix([r_pick, r_place]))([via_turn]).as_matrix()[0]
-    q_via = pa.solve(via, r_via, near=VIA_SEED)
-    q_start = pa.solve(insert_start, r_place, near=q_via)
-    swing_up = joint_move(pull[-1], q_via, 25)
-    swing_down = joint_move(q_via, q_start, 25)
-    insert = pa.line(q_start, insert_end, r_place)
-    retreat = pa.line(insert[-1], insert_end - d_place * 0.05 + [0, 0, 0.04], r_place)
-
-    # armA pushes the spine flush with its closed fingertips, below mid height so the book does not tip.
-    tip = 0.022  # TCP to fingertip along the tool axis
-    push_z = layout.board_z + 0.07
-    push_start = np.array([layout.slot_x, spine_pre + 0.03, push_z]) - d_place * tip
-    push_end = np.array([layout.slot_x, layout.spine_y - 0.002, push_z]) - d_place * tip
-    to_push = pa.line(retreat[-1], push_start, r_place, max_joint_step=np.radians(10))
-    push = pa.line(to_push[-1], push_end, r_place)
-    push_back = pa.line(push[-1], push_end + [0, 0.04, 0.02], r_place)
+    a_paths = plan_arm_a(pa, layout, book, insert_x=layout.slot_x, grip_angle_deg=grip_angle_deg, turn_deg=turn_deg)
+    q_pre, q_grip = a_paths["q_pre"], a_paths["q_grip"]
+    approach, lift, pull = a_paths["approach"], a_paths["lift"], a_paths["pull"]
+    swing_up, swing_down, insert = a_paths["swing_up"], a_paths["swing_down"], a_paths["insert"]
+    retreat, to_push, push, push_back = a_paths["retreat"], a_paths["to_push"], a_paths["push"], a_paths["push_back"]
+    corner, grip, via = a_paths["corner"], a_paths["grip"], a_paths["via"]
+    place_corner, insert_end, push_end = a_paths["place_corner"], a_paths["insert_end"], a_paths["push_end"]
+    spine_pre = a_paths["spine_pre"]
 
     f_closed = max(0.0, book.thickness / 2 - FINGER_SQUEEZE)
     k = 1.0 / speed

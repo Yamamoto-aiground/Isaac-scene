@@ -37,6 +37,10 @@ class ShelfLayout:
     """Depth of the stocked books (S1 book size)."""
     max_neighbor_height: float = 0.205
     """Row books stay below the gripper flange while the book is inserted."""
+    book_gap: float = 0.003
+    """Gap between neighbouring books of the row."""
+    back_stop: bool = False
+    """Put a back board right behind the row, so a row pushed sideways at its spines slides instead of turning."""
 
     @property
     def spine_y(self) -> float:
@@ -61,7 +65,7 @@ def row_books(layout: ShelfLayout, count_each_side: int = 9):
     """Return (name, size, centre, colour index) of the stocked row on both sides of the slot."""
     widths = (0.030, 0.034, 0.036, 0.031, 0.033)
     heights = (0.195, 0.180, 0.205, 0.185, 0.200, 0.190)
-    gap = 0.003
+    gap = layout.book_gap
     books = []
     for side in (-1, 1):
         edge = layout.slot_x + side * layout.slot_width / 2
@@ -87,7 +91,8 @@ def room_boxes(layout: ShelfLayout):
     """Return the static room furniture as (name, size, centre, color, collision) in the robot frame [m].
 
     This is the room shell, the two S1 bookcases (A is the working shelf) and the S1 library atmosphere,
-    as in s1_library_scene, without the stocked row of the working shelf. It has no Isaac Sim dependency so
+    as in s1_library_scene, without the stocked row of the working shelf, plus the working row's back board
+    when ``layout.back_stop`` is set. It has no Isaac Sim dependency so
     the planner's clearance checks can use it too.
 
     Returns:
@@ -122,17 +127,35 @@ def room_boxes(layout: ShelfLayout):
                 BOOK_COLORS[i % 4],
             )
     room = add_library_atmosphere(s1_box)
+    if layout.back_stop:
+        thickness, height = 0.02, 0.30
+        back = layout.spine_y - layout.neighbor_depth - 0.001
+        boxes.append((
+            "ShelfABackStop",
+            (1.0 - 0.05, thickness, height),
+            (layout.center_x, back - thickness / 2, layout.board_z + height / 2),
+            WOOD,
+            True,
+        ))
     return boxes, room
 
 
-def create_shelving_room(sim_utils, layout: ShelfLayout, dynamic_neighbors: int = 2, root="/World/Library"):
+def create_shelving_room(
+    sim_utils,
+    layout: ShelfLayout,
+    dynamic_neighbors: int | tuple[int, int] = 2,
+    root="/World/Library",
+    extra_boxes=(),
+):
     """Spawn the library room, the working shelf and its row.
 
     Args:
         sim_utils: ``isaaclab.sim`` module.
         layout: Working shelf layout.
-        dynamic_neighbors: Number of row books on each side of the slot that are dynamic rigid bodies.
+        dynamic_neighbors: Number of row books on each side of the slot that are dynamic rigid bodies, or a
+            (left, right) pair of such numbers.
         root: Parent prim of the static furniture.
+        extra_boxes: More static (name, size, centre, color, collision) boxes, such as the reception counter.
 
     Returns:
         Mapping of dynamic neighbour name to its RigidObjectCfg, and scene metadata.
@@ -164,13 +187,14 @@ def create_shelving_room(sim_utils, layout: ShelfLayout, dynamic_neighbors: int 
         counts["static_boxes"] += 1
 
     boxes, room = room_boxes(layout)
-    for name, size, xyz, color, collision in boxes:
+    for name, size, xyz, color, collision in [*boxes, *extra_boxes]:
         box(name, size, xyz, color, collision)
 
     neighbors = {}
+    counts_lr = dynamic_neighbors if isinstance(dynamic_neighbors, tuple) else (dynamic_neighbors,) * 2
     near = set()
-    for side in "LR":
-        near |= {f"Row{side}{i}" for i in range(dynamic_neighbors)}
+    for side, count in zip("LR", counts_lr):
+        near |= {f"Row{side}{i}" for i in range(count)}
     for name, size, centre, ci in row_books(layout):
         color = BOOK_COLORS[ci % 4]
         if name in near:
